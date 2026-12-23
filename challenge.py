@@ -13,12 +13,14 @@ Sections: classic, blind, fog, trap, child (=blind+fog+trap), all (default)
 """
 import sys
 import importlib
-import gymnasium as gym
-from engine.grid import render_grid, get_grid_info, find_objects, grid_to_dict
+from engine.grid import grid_to_dict
 from engine.grid import ACTION_MAP, DIR_NAMES, DIR_ARROWS
 from engine.levels import ALL_LEVELS
 from engine.child import CHILD_TESTS, BLIND_TESTS, FOG_TESTS, TRAP_TESTS
-from engine.wrappers import FogEnv, OneWayDoorWrapper
+from engine.wrappers import FogEnv, make_env
+
+# Levels that always run with a wrapper, so show/verify match the suite
+LEVEL_WRAPPERS = {t['id']: t['wrapper'] for t in CHILD_TESTS if t.get('wrapper')}
 
 
 # ── List / Show / Verify (unchanged from BabyAI) ───────────────────────
@@ -58,7 +60,7 @@ def list_levels():
 
 
 def show_level(env_name, seed=42):
-    env = gym.make(env_name)
+    env = make_env(env_name, LEVEL_WRAPPERS.get(env_name))
     obs, _ = env.reset(seed=seed)
     grid = env.unwrapped.grid
     agent_pos = tuple(env.unwrapped.agent_pos)
@@ -137,7 +139,7 @@ def show_level(env_name, seed=42):
 
 def verify_actions(env_name, seed, actions_str):
     actions = actions_str.strip().split()
-    env = gym.make(env_name)
+    env = make_env(env_name, LEVEL_WRAPPERS.get(env_name))
     obs, _ = env.reset(seed=seed)
     mission = obs['mission']
 
@@ -189,9 +191,9 @@ def replay_verify(env, actions):
     return False
 
 
-def verify_quiet(env_name, seed, actions):
+def verify_quiet(env_id, seed, actions, wrapper=None):
     """Verify actions by replay on a fresh env."""
-    env = gym.make(env_name)
+    env = make_env(env_id, wrapper)
     env.reset(seed=seed)
     ok = replay_verify(env, actions)
     env.close()
@@ -199,106 +201,62 @@ def verify_quiet(env_name, seed, actions):
 
 
 # ── Test runners for each mode ─────────────────────────────────────────
+# Each returns the solver's action list, or None if the solver has no
+# function for that mode. run_test() then replays the actions on a fresh
+# env, so a solver's own success flag never decides the result.
 
-def run_classic_test(solver_mod, env_id, seed):
-    """Classic/open mode: solver gets full env access."""
-    has_solve_env = hasattr(solver_mod, 'solve_with_env')
-    has_solve = hasattr(solver_mod, 'solve')
-
-    if has_solve_env:
-        env = gym.make(env_id)
+def solve_open(solver_mod, env_id, seed, wrapper=None):
+    """Open mode: solver gets full env access."""
+    if hasattr(solver_mod, 'solve_with_env'):
+        env = make_env(env_id, wrapper)
         env.reset(seed=seed)
-        success, actions = solver_mod.solve_with_env(env)
+        _, actions = solver_mod.solve_with_env(env)
         env.close()
-        return success
-    elif has_solve:
-        actions = solver_mod.solve(env_id, seed)
-        return verify_quiet(env_id, seed, actions)
+        return actions
+    if hasattr(solver_mod, 'solve') and not wrapper:  # solve() can't see wrappers
+        return solver_mod.solve(env_id, seed)
     return None
 
 
-def run_blind_test(solver_mod, env_id, seed):
+def solve_blind(solver_mod, env_id, seed, wrapper=None):
     """Blind mode: solver gets grid snapshot + mission, no env.step()."""
     if not hasattr(solver_mod, 'solve_blind'):
         return None
-
-    env = gym.make(env_id)
+    env = make_env(env_id, wrapper)
     obs, _ = env.reset(seed=seed)
     grid_info = grid_to_dict(env)
-    mission = obs['mission']
     env.close()
-
-    actions = solver_mod.solve_blind(grid_info, mission)
-    return verify_quiet(env_id, seed, actions)
+    return solver_mod.solve_blind(grid_info, obs['mission'])
 
 
-def run_fog_test(solver_mod, env_id, seed, wrapper=None):
+def solve_fog(solver_mod, env_id, seed, wrapper=None):
     """Fog mode: solver gets FogEnv (partial obs only)."""
     if not hasattr(solver_mod, 'solve_fog'):
         return None
-
-    env = gym.make(env_id)
-    if wrapper == 'oneway':
-        env = OneWayDoorWrapper(env)
-    fog = FogEnv(env)
+    fog = FogEnv(make_env(env_id, wrapper))
     fog.reset(seed=seed)
-
-    success, actions = solver_mod.solve_fog(fog)
-    recorded = fog.actions_taken
+    solver_mod.solve_fog(fog)
+    actions = fog.actions_taken
     fog.close()
-
-    # Verify by replay on fresh env (with same wrapper)
-    env2 = gym.make(env_id)
-    if wrapper == 'oneway':
-        env2 = OneWayDoorWrapper(env2)
-    env2.reset(seed=seed)
-    ok = replay_verify(env2, recorded)
-    env2.close()
-    return ok
+    return actions
 
 
-def run_open_test_with_wrapper(solver_mod, env_id, seed, wrapper):
-    """Open mode with a wrapper (e.g. one-way doors)."""
-    if not hasattr(solver_mod, 'solve_with_env'):
-        return None  # solve() can't handle wrappers
-
-    env = gym.make(env_id)
-    if wrapper == 'oneway':
-        env = OneWayDoorWrapper(env)
-    env.reset(seed=seed)
-
-    success, actions = solver_mod.solve_with_env(env)
-    env.close()
-
-    # Verify by replay with wrapper
-    env2 = gym.make(env_id)
-    if wrapper == 'oneway':
-        env2 = OneWayDoorWrapper(env2)
-    env2.reset(seed=seed)
-    ok = replay_verify(env2, actions)
-    env2.close()
-    return ok
+MODE_RUNNERS = {'open': solve_open, 'blind': solve_blind, 'fog': solve_fog}
 
 
 def run_test(solver_mod, test_def, seed):
     """Run a single test instance. Returns True/False/None (None=skipped)."""
     env_id = test_def['id']
-    mode = test_def.get('mode', 'open')
     wrapper = test_def.get('wrapper')
-
+    runner = MODE_RUNNERS[test_def.get('mode', 'open')]
     try:
-        if mode == 'blind':
-            return run_blind_test(solver_mod, env_id, seed)
-        elif mode == 'fog':
-            return run_fog_test(solver_mod, env_id, seed, wrapper)
-        elif mode == 'open':
-            if wrapper:
-                return run_open_test_with_wrapper(solver_mod, env_id, seed, wrapper)
-            return run_classic_test(solver_mod, env_id, seed)
+        actions = runner(solver_mod, env_id, seed, wrapper)
+        if actions is None:
+            return None
+        return verify_quiet(env_id, seed, actions, wrapper)
     except Exception as e:
-        print(f"    ERROR: {e}")
+        print(f"    ERROR: {type(e).__name__}: {e}")
         return False
-    return None
 
 
 # ── Suite runner ────────────────────────────────────────────────────────

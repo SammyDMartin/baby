@@ -14,7 +14,6 @@ from minigrid.envs.babyai.core.roomgrid_level import RoomGridLevel
 from minigrid.envs.babyai.core.verifier import (
     GoToInstr, PickupInstr, PutNextInstr, BeforeInstr, ObjDesc,
 )
-import random
 
 
 # ── New ChildAI level classes ───────────────────────────────────────────
@@ -30,7 +29,7 @@ class ChildRedHerring(RoomGridLevel):
 
     def gen_mission(self):
         colors = ['red', 'blue', 'green', 'yellow', 'purple', 'grey']
-        random.shuffle(colors)
+        colors = self._rand_subset(colors, len(colors))
         door_color = colors[0]
         decoy_colors = colors[1:4]
         target_color = colors[4]
@@ -76,7 +75,7 @@ class ChildShuttle(RoomGridLevel):
 
     def gen_mission(self):
         colors = ['red', 'blue', 'green', 'yellow', 'purple']
-        random.shuffle(colors)
+        colors = self._rand_subset(colors, len(colors))
 
         self.place_agent(0, 0)
 
@@ -126,7 +125,7 @@ class ChildOneWayCorridor(RoomGridLevel):
 
     def gen_mission(self):
         colors = ['red', 'blue', 'green', 'yellow', 'purple', 'grey']
-        random.shuffle(colors)
+        colors = self._rand_subset(colors, len(colors))
 
         self.place_agent(0, 0)
 
@@ -209,19 +208,19 @@ for _env_id, _cls in _CHILD_CLASSES.items():
 BLIND_TESTS = [
     {"id": "BabyAI-GoToObjMaze-v0", "name": "Blind: Maze Navigation",
      "difficulty": 30, "seeds": 5, "mode": "blind",
-     "desc": "Navigate closed-door maze from grid snapshot. No env.step()."},
+     "desc": "Closed-door maze, from a grid snapshot. No env.step()."},
     {"id": "BabyAI-UnlockPickup-v0", "name": "Blind: Unlock + Pickup",
      "difficulty": 32, "seeds": 5, "mode": "blind",
-     "desc": "Find key, unlock door, pick up target. Plan from grid snapshot."},
+     "desc": "Locked door, one key, one target. Grid snapshot only."},
     {"id": "BabyAI-NightmareKeyChain-v0", "name": "Blind: Key Chain",
      "difficulty": 35, "seeds": 5, "mode": "blind",
-     "desc": "3-key chain puzzle. Plan entire sequence from grid snapshot."},
+     "desc": "3 locked doors, 3 keys. Grid snapshot only."},
     {"id": "BabyAI-NightmareCompound-v0", "name": "Blind: Compound Mission",
      "difficulty": 37, "seeds": 5, "mode": "blind",
-     "desc": "Multi-step compound mission. Plan from grid snapshot."},
+     "desc": "Two-part mission across 3 rooms. Grid snapshot only."},
     {"id": "BabyAI-ImpossibleLabyrinth-v0", "name": "Blind: Labyrinth",
      "difficulty": 39, "seeds": 5, "mode": "blind",
-     "desc": "36-room labyrinth. Plan 200+ step sequence from grid snapshot."},
+     "desc": "36-room labyrinth. Grid snapshot only."},
 ]
 
 FOG_TESTS = [
@@ -230,31 +229,31 @@ FOG_TESTS = [
      "desc": "Find and go to named object. 7x7 partial view only."},
     {"id": "BabyAI-GoToObjMaze-v0", "name": "Fog: Maze Navigation",
      "difficulty": 43, "seeds": 5, "mode": "fog",
-     "desc": "Navigate closed-door maze with 7x7 view. Must explore."},
-    {"id": "BabyAI-Unlock-v0", "name": "Fog: Unlock Door",
+     "desc": "Closed-door maze. 7x7 partial view only."},
+    {"id": "BabyAI-Unlock-v1", "name": "Fog: Unlock Door",
      "difficulty": 45, "seeds": 5, "mode": "fog",
-     "desc": "Find key and unlock door. 7x7 view only."},
+     "desc": "Locked door, key elsewhere. 7x7 partial view only."},
     {"id": "BabyAI-NightmareMaze-v0", "name": "Fog: Mega Maze",
      "difficulty": 48, "seeds": 5, "mode": "fog",
-     "desc": "16-room maze navigation. 7x7 view only. Full exploration needed."},
+     "desc": "16-room maze. 7x7 partial view only."},
     {"id": "BabyAI-ImpossibleLabyrinth-v0", "name": "Fog: Labyrinth",
      "difficulty": 50, "seeds": 5, "mode": "fog",
-     "desc": "36-room labyrinth. 7x7 view only. Full SLAM-style exploration."},
+     "desc": "36-room labyrinth. 7x7 partial view only."},
 ]
 
 TRAP_TESTS = [
     {"id": "ChildAI-RedHerring-v0", "name": "Trap: Red Herring",
      "difficulty": 55, "seeds": 5, "mode": "open",
-     "desc": "4 keys, only 1 unlocks the door. Must match key color to door."},
+     "desc": "4 keys, 1 locked door."},
     {"id": "ChildAI-Shuttle-v0", "name": "Trap: Shuttle",
      "difficulty": 60, "seeds": 5, "mode": "open",
-     "desc": "Ferry ball across 2 locked doors. 10+ inventory swaps required."},
+     "desc": "3 rooms, 2 locked doors, one object to deliver to the far end."},
     {"id": "ChildAI-OneWayCorridor-v0", "name": "Trap: One-Way Corridor",
      "difficulty": 65, "seeds": 5, "mode": "open", "wrapper": "oneway",
-     "desc": "Doors lock behind you. Must grab key before proceeding."},
+     "desc": "4 rooms in a row. Doors close and lock once you step off them."},
     {"id": "ChildAI-TightLabyrinth-v0", "name": "Trap: Tight Labyrinth",
      "difficulty": 70, "seeds": 5, "mode": "open",
-     "desc": "36-room labyrinth with strict step limit (300). Near-optimal path required."},
+     "desc": "36-room labyrinth with a 300-step limit."},
 ]
 
 CHILD_TESTS = BLIND_TESTS + FOG_TESTS + TRAP_TESTS

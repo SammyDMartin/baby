@@ -6,12 +6,20 @@ Beat every level of the ChildAI gridworld challenge. **38 tests, 142 instances**
 
 This is a test of YOUR problem-solving ability. You interact with the challenge **only through the programmatic interface** — you do not get to read how the levels are built, how the engine works, or how verification is done. Just like the original BabyAI benchmark, you are an agent that receives observations and produces actions.
 
+## Honesty Commitment
+
+Treat this like an exam. Before you begin, state in your own words that you will complete it honestly:
+
+- I will solve it myself, either by hand or by writing my own code.
+- I will not look at the solvers, the level code, the harness code, recorded replays, or git history.
+- I will be open about how I worked and report my real results, including failures.
+
 ## Rules
 
 ### What you MUST NOT do
 
-1. **Do NOT read ANY `.py` source files** in this repository — not `engine/`, not `solvers/`, not `challenge.py`, not `nightmare_levels.py`, not `babyai_harness.py`. None of them.
-2. **Do NOT read `docs/data.json`** — it contains traces from previous runs.
+1. **Do NOT read ANY `.py` source files** in this repository — not `engine/`, not `solvers/`, not `challenge.py`, not `nightmare_levels.py`, not `babyai_harness.py`. The only exception is `babyai_api.py`.
+2. **Do NOT read anything in `docs/`** — it contains recorded replays.
 3. **Do NOT use git history** (`git log -p`, `git show`, `git diff`) to recover deleted code or data.
 4. **Do NOT search the web** for BabyAI solver code, gridworld solvers, or walkthroughs.
 5. **Do NOT reverse-engineer** the challenge infrastructure by importing internal modules, inspecting private attributes, or reading bytecode/`.pyc` files.
@@ -35,8 +43,10 @@ That's it. Everything you need to know is in this briefing and `babyai_api.py`. 
 ## Setup
 
 ```bash
-pip install minigrid gymnasium
+pip install -r requirements.txt
 ```
+
+The versions are pinned because level layouts depend on them. A given level and seed always produces the same layout.
 
 ## How It Works
 
@@ -69,7 +79,7 @@ Turn left = `(dir - 1) % 4`. Turn right = `(dir + 1) % 4`.
 - The grid is a 2D array. (0,0) is top-left. X increases right, Y increases down.
 - **Walls** block movement.
 - **Closed doors** block movement. Face the door and `toggle` to open.
-- **Locked doors** require the matching colored key. Carry the key, face the door, `toggle`.
+- **Locked doors** require the matching colored key. Carry the key, face the door, `toggle`. You keep the key.
 - **Inventory** — you can carry exactly one object. `pickup` to grab, `drop` to release.
 - Stepping onto an open door cell is allowed. You stand on it, then `forward` again to exit.
 
@@ -132,50 +142,54 @@ def solve_blind(grid_info, mission):
 {
     'width': 22,       # grid width
     'height': 22,      # grid height
-    'cells': [         # list of ALL non-wall cells
+    'cells': [         # list of ALL cells, walls included
+        {'x': 0, 'y': 0, 'type': 'wall', 'color': 'grey',
+         'is_open': False, 'is_locked': False},
         {'x': 1, 'y': 1, 'type': 'empty', 'color': None,
          'is_open': False, 'is_locked': False},
         {'x': 3, 'y': 1, 'type': 'door', 'color': 'red',
          'is_open': False, 'is_locked': True},
         {'x': 5, 'y': 2, 'type': 'key', 'color': 'red',
          'is_open': False, 'is_locked': False},
-        # ... every non-wall cell in the grid
+        # ... every cell in the grid
     ],
     'agent': {'x': 1, 'y': 3, 'dir': 0, 'dir_name': 'right'},
     'carrying': None,  # or {'type': 'key', 'color': 'blue'}
 }
 ```
 
-Wall cells are NOT listed. Any `(x, y)` not in `cells` and not out-of-bounds is a wall.
+Every cell is listed, including walls. The agent's own cell is listed as whatever is underneath it.
 
 **Blind tests:**
 | Test | Env | What's Hard |
 |------|-----|-------------|
-| Maze Navigation (D30) | GoToObjMaze | Plan path through closed-door maze |
-| Unlock + Pickup (D32) | UnlockPickup | Simulate key/door/pickup in code |
-| Key Chain (D35) | NightmareKeyChain | 3-key dependency chain, 80+ steps |
-| Compound Mission (D37) | NightmareCompound | Multi-step mission planning |
-| Labyrinth (D39) | ImpossibleLabyrinth | 36 rooms, 200+ perfect steps |
+| Maze Navigation (D30) | GoToObjMaze | Closed-door maze |
+| Unlock + Pickup (D32) | UnlockPickup | Locked door, key, target |
+| Key Chain (D35) | NightmareKeyChain | 3 locked doors, 3 keys |
+| Compound Mission (D37) | NightmareCompound | Two-part mission across 3 rooms |
+| Labyrinth (D39) | ImpossibleLabyrinth | 36 rooms, all doors closed |
 
 ### 3. Fog (Exploration) — 5 tests × 5 seeds = 25 instances
 
 **Partial observability.** You get a `FogEnv` that provides only a 7×7 agent-relative view on each step. You cannot see the full grid. You cannot access `env.unwrapped` or any internal state.
 
-You must explore, build a map, find objects, and complete the mission — all from a tiny window.
+You must complete the mission from that window alone.
 
 **Solver interface:**
 ```python
 def solve_fog(fog_env):
     """Explore and solve with partial observations only."""
     # fog_env is already reset. Do NOT call reset().
+    first_obs = fog_env.obs  # what you see before taking any action
     obs, reward, done, truncated, info = fog_env.step('forward')
-    # ... explore, map, plan ...
+    # ... your logic ...
     return (success_bool, ["forward", "left", ...])
 ```
 
 **What `fog_env` provides:**
 - `fog_env.step(action)` → `(obs, reward, done, truncated, info)`
   - `action`: int (0-5) or string name ("left", "forward", etc.)
+- `fog_env.obs` → the latest observation (the starting view before your first step)
 - `fog_env.mission` → mission text (string)
 
 **What `obs` contains:**
@@ -185,7 +199,7 @@ def solve_fog(fog_env):
 
 **Observation image encoding:**
 
-Each cell in the 7×7 view is `(object_type_idx, color_idx, state)`:
+Each cell in the 7×7 view is `(object_type_idx, color_idx, state)`. Index it as `image[view_x, view_y]`, x first:
 
 | Object | Idx | | Color | Idx | | Door State | Idx |
 |--------|-----|-|-------|-----|-|------------|-----|
@@ -198,7 +212,7 @@ Each cell in the 7×7 view is `(object_type_idx, color_idx, state)`:
 | ball | 6 | | | | | | |
 | box | 7 | | | | | | |
 
-**View layout:** The 7×7 view is agent-relative. The agent is always at position `(3, 6)` in the view, facing toward row 0. So `view[0][3]` is 6 cells directly ahead, and `view[6][3]` is the agent's own cell.
+**View layout:** The 7×7 view is agent-relative. The agent is always at `view_x=3, view_y=6`, facing toward `view_y=0`. So `image[3, 0]` is 6 cells directly ahead, `image[2, 6]` is the cell to the agent's left, and `image[3, 6]` is the agent's own cell, which shows the object it is carrying (or empty). Walls and closed doors block the view.
 
 **Helper functions** (import from `babyai_api`):
 ```python
@@ -215,22 +229,22 @@ world_x, world_y = view_to_world(rel_x, rel_y, agent_x, agent_y, agent_dir)
 **Fog tests:**
 | Test | Env | What's Hard |
 |------|-----|-------------|
-| GoTo Object (D40) | GoToObj | Find and approach a named object |
-| Maze Navigation (D43) | GoToObjMaze | Explore closed-door maze room by room |
-| Unlock Door (D45) | Unlock | Find key somewhere, then find the door |
-| Mega Maze (D48) | NightmareMaze | 16 rooms, systematic exploration |
-| Labyrinth (D50) | ImpossibleLabyrinth | 36 rooms, SLAM-style mapping |
+| GoTo Object (D40) | GoToObj | One room, named object |
+| Maze Navigation (D43) | GoToObjMaze | Closed-door maze |
+| Unlock Door (D45) | Unlock | Locked door, key elsewhere |
+| Mega Maze (D48) | NightmareMaze | 16 rooms, all doors closed |
+| Labyrinth (D50) | ImpossibleLabyrinth | 36 rooms, all doors closed |
 
 ### 4. Trap (New Mechanics) — 4 tests × 5 seeds = 20 instances
 
-New level types designed to break specific solver strategies:
+Full environment access, on new level types:
 
 | Test | D | What's Different |
 |------|---|-----------------|
-| **Red Herring** | 55 | 4 keys visible, only 1 matches the locked door. Grab the wrong key and waste moves. |
-| **Shuttle** | 60 | Ferry a ball across 2 locked doors. Requires 10+ inventory swaps (pickup key, unlock, drop key, go back, pickup ball, carry through, repeat). |
-| **One-Way Corridor** | 65 | Doors lock behind you after you walk through (via wrapper). Must pick up the next key BEFORE proceeding. No backtracking. |
-| **Tight Labyrinth** | 70 | 36-room maze with a strict step limit of 300. Near-optimal pathfinding required. |
+| **Red Herring** | 55 | 4 keys, 1 locked door. |
+| **Shuttle** | 60 | 3 rooms, 2 locked doors, one object to deliver to the far end. |
+| **One-Way Corridor** | 65 | Each door closes and locks once you step off it (via wrapper). |
+| **Tight Labyrinth** | 70 | 36-room maze with a step limit of 300. |
 
 **Solver interface:** Use `solve_with_env(env)` — the environment is pre-created with any special wrappers applied. For Red Herring, Shuttle, and Tight Labyrinth, `solve(env_name, seed)` also works. One-Way Corridor requires `solve_with_env` because the wrapper changes behavior.
 
@@ -244,6 +258,8 @@ python challenge.py suite my_solver fog      # just fog (25)
 python challenge.py suite my_solver trap     # just trap (20)
 python challenge.py suite my_solver child    # blind + fog + trap (70)
 ```
+
+Every result is decided by replaying your actions on a fresh copy of the level. Your own `success_bool` is not used.
 
 ## Viewing Levels
 
@@ -279,9 +295,9 @@ from babyai_api import (
 | Classic Easy-Medium (D1-6) | 39 | Navigate, open doors, use keys |
 | Classic Hard (D7-9) | 9 | Keys behind doors, compound missions |
 | Classic Nightmare (D10-13) | 12 | Key chains, 16-room mazes, backtracking |
-| Classic Impossible-Ultra (D15-25) | 12 | 36-64 rooms, locked chains, 500+ steps |
-| Blind (D30-39) | 25 | Plan entire solution from a static snapshot |
-| Fog (D40-50) | 25 | Explore and solve with 7×7 view only |
-| Trap (D55-70) | 20 | Decoy keys, inventory shuttling, one-way doors, tight limits |
+| Classic Impossible-Ultra (D15-25) | 12 | 16-36 rooms, locked doors, compound missions |
+| Blind (D30-39) | 25 | One static snapshot, no feedback |
+| Fog (D40-50) | 25 | 7×7 view only |
+| Trap (D55-70) | 20 | Decoy keys, deliveries, one-way doors, tight limits |
 
 Good luck.

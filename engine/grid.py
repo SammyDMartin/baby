@@ -105,15 +105,15 @@ def grid_to_dict(env):
         for x in range(w):
             cell = grid.get(x, y)
             if cell is None:
-                cells.append({'x': x, 'y': y, 'type': 'empty'})
+                cells.append({'x': x, 'y': y, 'type': 'empty', 'color': None,
+                              'is_open': False, 'is_locked': False})
             else:
                 entry = {
                     'x': x, 'y': y, 'type': cell.type,
                     'color': getattr(cell, 'color', None),
+                    'is_open': bool(getattr(cell, 'is_open', False)),
+                    'is_locked': bool(getattr(cell, 'is_locked', False)),
                 }
-                if cell.type == 'door':
-                    entry['is_open'] = cell.is_open
-                    entry['is_locked'] = cell.is_locked
                 cells.append(entry)
 
     carrying = env.unwrapped.carrying
@@ -124,6 +124,6 @@ def grid_to_dict(env):
     return {
         'width': w, 'height': h,
         'cells': cells,
-        'agent': {'x': agent_pos[0], 'y': agent_pos[1], 'dir': agent_dir, 'dir_name': DIR_NAMES[agent_dir]},
+        'agent': {'x': int(agent_pos[0]), 'y': int(agent_pos[1]), 'dir': int(agent_dir), 'dir_name': DIR_NAMES[agent_dir]},
         'carrying': carry_info,
     }

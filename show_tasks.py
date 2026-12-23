@@ -16,7 +16,7 @@ TASKS = [
     # Level 5: Pick up an object
     ("BabyAI-PickupLoc-v0", 42),
     # Level 6: Unlock a door
-    ("BabyAI-Unlock-v0", 42),
+    ("BabyAI-Unlock-v1", 42),
     # Level 7: Put object next to another
     ("BabyAI-PutNextLocalS5N3-v0", 42),
     # Level 8: Multi-room navigation

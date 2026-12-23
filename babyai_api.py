@@ -51,11 +51,13 @@ def decode_obs(obs_image):
     """Decode a MiniGrid partial observation into readable objects.
 
     The 7x7x3 obs_image is agent-relative:
-      - Agent is at view position (3, 6), facing toward row 0
+      - It is indexed obs_image[view_x, view_y] (x first, not row first)
+      - Agent is at view_x=3, view_y=6, facing toward view_y=0
+      - The agent's own cell shows the object it is carrying, if any
       - Each cell is (object_type_idx, color_idx, state)
 
     Args:
-        obs_image: (H, W, 3) numpy array from obs['image']
+        obs_image: (7, 7, 3) numpy array from obs['image']
 
     Returns:
         List of dicts for non-trivial visible cells:
@@ -64,15 +66,13 @@ def decode_obs(obs_image):
         rel_x: left/right offset (-3 to +3, negative = agent's left)
         rel_y: forward distance (0 = agent's row, 6 = farthest visible)
     """
-    h, w = obs_image.shape[:2]
+    w, h = obs_image.shape[:2]
     agent_vx = w // 2
     agent_vy = h - 1
     objects = []
     for vy in range(h):
         for vx in range(w):
-            obj_idx = int(obs_image[vy, vx, 0])
-            color_idx = int(obs_image[vy, vx, 1])
-            state = int(obs_image[vy, vx, 2])
+            obj_idx, color_idx, state = (int(v) for v in obs_image[vx, vy])
             if obj_idx in (0, 1, 2):  # unseen, empty, wall
                 continue
             entry = {

@@ -3,7 +3,6 @@ import gymnasium as gym
 from gymnasium import register
 from minigrid.envs.babyai.core.roomgrid_level import RoomGridLevel
 from minigrid.envs.babyai.core.verifier import GoToInstr, ObjDesc
-import random
 
 
 class ImpossibleLabyrinth(RoomGridLevel):
@@ -70,5 +69,5 @@ except Exception:
 
 IMPOSSIBLE_LEVELS = [
     {"id": "BabyAI-ImpossibleLabyrinth-v0", "name": "Impossible: Labyrinth", "difficulty": 15,
-     "desc": "6x6 rooms (36 rooms), all doors closed, 50+ distractors. 200-300+ step navigation."},
+     "desc": "6x6 rooms (36 rooms), all doors closed, 50+ distractors."},
 ]

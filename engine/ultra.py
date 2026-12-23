@@ -5,7 +5,6 @@ from minigrid.envs.babyai.core.roomgrid_level import RoomGridLevel
 from minigrid.envs.babyai.core.verifier import (
     GoToInstr, PickupInstr, PutNextInstr, BeforeInstr, ObjDesc,
 )
-import random
 
 
 class UltraImpossibleGauntlet(RoomGridLevel):
@@ -33,7 +32,7 @@ class UltraImpossibleGauntlet(RoomGridLevel):
 
     def gen_mission(self):
         colors = ['red', 'blue', 'green', 'yellow', 'purple', 'grey']
-        random.shuffle(colors)
+        colors = self._rand_subset(colors, len(colors))
 
         # Define a winding path through all 16 rooms (snake pattern)
         # (col, row) pairs - snake goes right, down, left, down, right...
@@ -117,8 +116,8 @@ class UltraImpossibleGauntlet(RoomGridLevel):
                       ('box', 'purple'), ('key', 'grey')]
         for i in range(4):
             for j in range(4):
-                if random.random() < 0.3:
-                    t, c = random.choice(dist_items)
+                if self._rand_float(0, 1) < 0.3:
+                    t, c = self._rand_elem(dist_items)
                     try:
                         self.add_object(i, j, t, c)
                     except Exception:
@@ -151,7 +150,7 @@ class UltraImpossibleLabyrinthPlus(RoomGridLevel):
 
     def gen_mission(self):
         colors = ['red', 'blue', 'green', 'yellow', 'purple', 'grey']
-        random.shuffle(colors)
+        colors = self._rand_subset(colors, len(colors))
 
         # Snake path through 36 rooms
         path = []
@@ -263,12 +262,12 @@ ULTRA_LEVELS = [
         "id": "BabyAI-UltraGauntlet-v0",
         "name": "Ultra: The Gauntlet",
         "difficulty": 20,
-        "desc": "4x4 locked maze, all 15 doors on critical path locked, compound mission (put-next-to + pickup) across opposite corners. 300-600+ steps.",
+        "desc": "4x4 locked maze, all 15 doors on critical path locked, compound mission (put-next-to + pickup) across opposite corners.",
     },
     {
         "id": "BabyAI-UltraLabyrinthPlus-v0",
         "name": "Ultra: Labyrinth+",
         "difficulty": 25,
-        "desc": "6x6 rooms (36 rooms), 12 locked + 48 closed doors, compound mission across grid. 500-1000+ steps.",
+        "desc": "6x6 rooms (36 rooms), 12 locked + 48 closed doors, compound mission across grid.",
     },
 ]

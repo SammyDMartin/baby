@@ -6,7 +6,6 @@ from minigrid.envs.babyai.core.verifier import (
     GoToInstr, PickupInstr, PutNextInstr, OpenInstr,
     ObjDesc, BeforeInstr, AndInstr,
 )
-import random
 
 # ── Standard BabyAI levels ───────────────────────────────────────────────────
 
@@ -31,7 +30,7 @@ STANDARD_LEVELS = [
      "desc": "Pick up object and place it next to another."},
     {"id": "BabyAI-GoToObjMazeOpen-v0", "name": "GoTo Maze (Open)", "difficulty": 4,
      "desc": "Navigate through open multi-room maze."},
-    {"id": "BabyAI-Unlock-v0", "name": "Unlock Door", "difficulty": 5,
+    {"id": "BabyAI-Unlock-v1", "name": "Unlock Door", "difficulty": 5,
      "desc": "Find key and unlock a door."},
     {"id": "BabyAI-UnlockPickup-v0", "name": "Unlock + Pickup", "difficulty": 6,
      "desc": "Unlock door, drop key, pick up object behind it."},
@@ -59,7 +58,7 @@ class NightmareKeyChain(RoomGridLevel):
 
     def gen_mission(self):
         colors = ['red', 'blue', 'green', 'yellow']
-        random.shuffle(colors)
+        colors = self._rand_subset(colors, len(colors))
         self.place_agent(0, 0)
         for i in range(3):
             self.add_door(i, 0, door_idx=0, color=colors[i], locked=True)
@@ -93,10 +92,10 @@ class NightmareMaze(RoomGridLevel):
         dist_colors = ['blue', 'green', 'purple', 'yellow', 'grey']
         for i in range(4):
             for j in range(4):
-                if (i, j) != (3, 3) and random.random() < 0.4:
+                if (i, j) != (3, 3) and self._rand_float(0, 1) < 0.4:
                     try:
-                        self.add_object(i, j, random.choice(['ball', 'key', 'box']),
-                                       random.choice(dist_colors))
+                        self.add_object(i, j, self._rand_elem(['ball', 'key', 'box']),
+                                       self._rand_elem(dist_colors))
                     except Exception:
                         pass
         self.check_objs_reachable()
@@ -120,8 +119,8 @@ class NightmareBacktrack(RoomGridLevel):
         target, _ = self.add_object(0, 0, 'ball', 'blue')
         for i in range(1, 5):
             try:
-                self.add_object(i, 0, random.choice(['box', 'ball']),
-                               random.choice(['green', 'yellow', 'purple', 'grey']))
+                self.add_object(i, 0, self._rand_elem(['box', 'ball']),
+                               self._rand_elem(['green', 'yellow', 'purple', 'grey']))
             except Exception:
                 pass
         self.check_objs_reachable()
@@ -164,13 +163,13 @@ for env_id, cls in _NIGHTMARE_CLASSES.items():
 
 NIGHTMARE_LEVELS = [
     {"id": "BabyAI-NightmareKeyChain-v0", "name": "Nightmare: Key Chain", "difficulty": 10,
-     "desc": "4-room corridor with 3 locked doors. Chained key dependencies, single-item inventory."},
+     "desc": "4-room corridor with 3 locked doors. One key per door."},
     {"id": "BabyAI-NightmareMaze-v0", "name": "Nightmare: Mega Maze", "difficulty": 11,
-     "desc": "4x4 room grid (16 rooms), all doors closed. 100+ step navigation."},
+     "desc": "4x4 room grid (16 rooms), all doors closed. Target in the far corner."},
     {"id": "BabyAI-NightmareBacktrack-v0", "name": "Nightmare: Backtrack", "difficulty": 12,
-     "desc": "5-room corridor. Key at far end, target behind locked door at other end. Full double traversal."},
+     "desc": "5-room corridor. Key at one end, locked target room at the other."},
     {"id": "BabyAI-NightmareCompound-v0", "name": "Nightmare: Compound", "difficulty": 13,
-     "desc": "3x3 rooms. Put-next-to then pickup. Multi-step inventory management across rooms."},
+     "desc": "3 rooms in a row, closed doors. Two-part mission: put-next-to, then pickup."},
 ]
 
 from engine.impossible import IMPOSSIBLE_LEVELS

@@ -8,6 +8,8 @@ This folder contains **reference solvers and solution notes** for the BabyAI cha
 
 | File | Contents |
 |------|----------|
+| `child_solver.py` | Reference solver for all four modes (142/142, checked by replay) |
+| `classic_solver.py` | Another instance's classic solver, with its log in `SOLUTION_LOG.md` |
 | `solver.py` | Full programmatic solver (BFS pathfinding, mission parsing, multi-room navigation) |
 | `pathfinding.py` | BFS implementation, flood fill, door-finding algorithms |
 | `solve_v1.py` | Earlier solver attempt (simpler, more bugs) |
@@ -28,4 +30,8 @@ for l in ALL_LEVELS:
     print(f'{l[\"name\"]:35s} {\"OK\" if r[\"success\"] else \"FAIL\"} ({r[\"num_steps\"]} steps)')"
 ```
 
-The reference solver achieves 100% on all levels including the Impossible Labyrinth.
+`solver.py` predates the replay check and the ChildAI tests. To run the current reference:
+
+```bash
+python challenge.py suite solvers.child_solver
+```

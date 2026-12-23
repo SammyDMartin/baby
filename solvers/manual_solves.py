@@ -143,7 +143,7 @@ def manual_solve_nightmare_keychain(env):
 
         # Navigate to key and pick it up
         # (Using programmatic BFS - this is the "reading the grid" part)
-        from attempts.my_solver import bfs_face_target
+        from solvers.my_solver import bfs_face_target
         info = get_grid_info(env)
 
         # Drop anything we're carrying

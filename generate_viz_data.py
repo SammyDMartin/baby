@@ -1,191 +1,111 @@
 #!/usr/bin/env python3
-"""Generate visualization data for the BabyAI solver visualizer.
+"""Generate replay data for the web visualizer (docs/).
 
-Runs the solver against all levels and outputs docs/data.json.
-Can also embed the data directly into docs/index.html for offline use.
+Runs a solver through every test in the challenge (classic, blind, fog, trap)
+and writes the replays to docs/data.js. The page loads that file directly, so
+it works on GitHub Pages and when opened from disk.
 
 Usage:
-    python generate_viz_data.py [solver_module] [--embed]
+    python generate_viz_data.py <solver_module> [--first-seed N] [--runs N] [--out FILE]
 
-    solver_module: Python module with solve_with_env() (default: attempts.my_solver)
-    --embed: Also inline data into docs/index.html so it works from file://
+The default seeds (110-112) are not used by the test suite, so publishing the
+page does not publish answers. To review your own suite run, use
+--first-seed 42 with an --out path outside docs/ and load it with the page's
+"Load replay file" button.
 """
-import sys
-import json
+import argparse
 import importlib
-import numpy as np
-import gymnasium as gym
+import json
 
-
-class NumpyEncoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, (np.integer,)):
-            return int(obj)
-        if isinstance(obj, (np.floating,)):
-            return float(obj)
-        if isinstance(obj, np.ndarray):
-            return obj.tolist()
-        return super().default(obj)
-from engine.grid import grid_to_dict
+from challenge import MODE_RUNNERS
+from engine.child import BLIND_TESTS, FOG_TESTS, TRAP_TESTS
+from engine.grid import ACTION_MAP, grid_to_dict
 from engine.levels import ALL_LEVELS
-from engine.impossible import IMPOSSIBLE_LEVELS
+from engine.wrappers import make_env
 
-SEEDS = [42, 43, 44]
-
-
-def run_suite(solver_module_name):
-    mod = importlib.import_module(solver_module_name)
-    solve_fn = getattr(mod, 'solve_with_env', None)
-
-    all_level_defs = ALL_LEVELS + IMPOSSIBLE_LEVELS
-    levels_data = []
-    total_wins = 0
-    total_tests = 0
-
-    for ldef in all_level_defs:
-        level_id = ldef['id']
-        name = ldef.get('name', level_id)
-        difficulty = ldef.get('difficulty', 0)
-        desc = ldef.get('desc', '')
-
-        runs = []
-        wins = 0
-
-        for seed in SEEDS:
-            total_tests += 1
-            env = gym.make(level_id)
-            obs, _ = env.reset(seed=seed)
-            mission = obs['mission']
-
-            # Capture initial grid state
-            initial_grid = grid_to_dict(env)
-
-            try:
-                if solve_fn:
-                    success, actions = solve_fn(env)
-                else:
-                    actions = mod.solve(level_id, seed)
-                    # Re-verify
-                    env2 = gym.make(level_id)
-                    env2.reset(seed=seed)
-                    success = False
-                    for a in actions:
-                        from engine.grid import ACTION_MAP
-                        o, r, done, trunc, _ = env2.step(ACTION_MAP[a])
-                        if done:
-                            success = r > 0
-                            break
-                    env2.close()
-            except Exception as e:
-                print(f"  ERROR on {name} seed={seed}: {e}")
-                success = False
-                actions = []
-
-            if success:
-                wins += 1
-                total_wins += 1
-
-            runs.append({
-                'seed': seed,
-                'mission': mission,
-                'success': success,
-                'num_steps': len(actions),
-                'actions': actions,
-                'initial_grid': initial_grid,
-            })
-
-            env.close()
-
-        rate = wins / len(SEEDS) if SEEDS else 0
-        status = f"{'#' * wins}{'.' * (len(SEEDS) - wins)}"
-        print(f"  {name:35s} [{status}] {wins}/{len(SEEDS)}")
-
-        levels_data.append({
-            'id': level_id,
-            'name': name,
-            'difficulty': difficulty,
-            'desc': desc,
-            'wins': wins,
-            'total': len(SEEDS),
-            'rate': rate,
-            'runs': runs,
-        })
-
-    data = {
-        'levels': levels_data,
-        'total_wins': total_wins,
-        'total_tests': total_tests,
-        'overall_rate': total_wins / total_tests if total_tests else 0,
-    }
-
-    return data
+SECTIONS = [
+    ('classic', [dict(lvl, mode='open') for lvl in ALL_LEVELS]),
+    ('blind', BLIND_TESTS),
+    ('fog', FOG_TESTS),
+    ('trap', TRAP_TESTS),
+]
+LETTERS = {'left': 'L', 'right': 'R', 'forward': 'F',
+           'pickup': 'P', 'drop': 'D', 'toggle': 'T', 'done': 'N'}
+INT_TO_NAME = {v: k for k, v in ACTION_MAP.items()}
 
 
-def embed_in_html(data):
-    """Inject EMBEDDED_DATA into index.html so it works from file://."""
-    html_path = 'docs/index.html'
-    with open(html_path, 'r') as f:
-        html = f.read()
+def pack_grid(info):
+    """Compact form of grid_to_dict(): rows of '#'/'.', plus a list of things."""
+    rows = [['.'] * info['width'] for _ in range(info['height'])]
+    things = []
+    for c in info['cells']:
+        if c['type'] == 'wall':
+            rows[c['y']][c['x']] = '#'
+        elif c['type'] != 'empty':
+            state = 'open' if c['is_open'] else 'locked' if c['is_locked'] else 'closed'
+            things.append([c['x'], c['y'], c['type'], c['color']] +
+                          ([state] if c['type'] == 'door' else []))
+    a = info['agent']
+    return {'rows': [''.join(r) for r in rows], 'things': things,
+            'agent': [a['x'], a['y'], a['dir']]}
 
-    data_script = f'<script>const EMBEDDED_DATA = {json.dumps(data, cls=NumpyEncoder)};</script>'
-    marker = '<!-- EMBEDDED_DATA -->'
 
-    if marker in html:
-        # Replace existing embedded data
-        import re
-        html = re.sub(
-            r'<!-- EMBEDDED_DATA -->.*?<!-- /EMBEDDED_DATA -->',
-            f'{marker}\n{data_script}\n<!-- /EMBEDDED_DATA -->',
-            html,
-            flags=re.DOTALL,
-        )
-        print("  Updated existing embedded data")
-    else:
-        # Insert before the main <script> tag
-        html = html.replace(
-            '<script>\nlet DATA = null;',
-            f'{marker}\n{data_script}\n<!-- /EMBEDDED_DATA -->\n\n<script>\nlet DATA = null;',
-        )
-        print("  Injected embedded data block")
+def record(solver, test, seed):
+    """Run the solver once, then replay its actions to get the true outcome."""
+    wrapper = test.get('wrapper')
+    try:
+        actions = MODE_RUNNERS[test['mode']](solver, test['id'], seed, wrapper)
+    except Exception as e:
+        print(f"    ERROR {test['name']} seed={seed}: {type(e).__name__}: {e}")
+        actions = []
+    if actions is None:
+        return None
 
-    with open(html_path, 'w') as f:
-        f.write(html)
-    print(f"  Embedded {len(json.dumps(data, cls=NumpyEncoder))} bytes into {html_path}")
+    env = make_env(test['id'], wrapper)
+    obs, _ = env.reset(seed=seed)
+    run = {'seed': seed, 'mission': obs['mission'], 'grid': pack_grid(grid_to_dict(env)),
+           'limit': int(env.unwrapped.max_steps), 'success': False}
+    taken = ''
+    for a in actions:
+        a = a if isinstance(a, str) else INT_TO_NAME[int(a)]
+        _, reward, done, truncated, _ = env.step(ACTION_MAP[a])
+        taken += LETTERS[a]
+        if done or truncated:
+            run['success'] = bool(done and reward > 0)
+            break
+    env.close()
+    run['actions'] = taken
+    return run
+
+
+def generate(solver_name, seeds):
+    solver = importlib.import_module(solver_name)
+    tests = []
+    for section, defs in SECTIONS:
+        for test in defs:
+            runs = [r for r in (record(solver, test, s) for s in seeds) if r]
+            wins = sum(r['success'] for r in runs)
+            print(f"  {test['name']:35s} {f'{wins}/{len(runs)}' if runs else 'SKIP'}")
+            tests.append({'section': section, 'id': test['id'], 'name': test['name'],
+                          'difficulty': test['difficulty'], 'desc': test['desc'],
+                          'oneway': test.get('wrapper') == 'oneway', 'runs': runs})
+    return {'solver': solver_name, 'tests': tests}
 
 
 def main():
-    solver = None
-    embed = False
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('solver')
+    ap.add_argument('--first-seed', type=int, default=110)
+    ap.add_argument('--runs', type=int, default=3)
+    ap.add_argument('--out', default='docs/data.js')
+    args = ap.parse_args()
 
-    for arg in sys.argv[1:]:
-        if arg == '--embed':
-            embed = True
-        elif not arg.startswith('-'):
-            solver = arg
-
-    if solver is None:
-        print("Usage: python generate_viz_data.py <solver_module> [--embed]")
-        print("  solver_module: Python module with solve_with_env() or solve()")
-        sys.exit(1)
-
-    print(f"Running solver: {solver}")
-    print("=" * 72)
-
-    data = run_suite(solver)
-
-    print("=" * 72)
-    print(f"OVERALL: {data['total_wins']}/{data['total_tests']} ({data['overall_rate']:.0%})")
-
-    # Always write data.json
-    with open('docs/data.json', 'w') as f:
-        json.dump(data, f, cls=NumpyEncoder)
-    print(f"\nWrote docs/data.json ({len(json.dumps(data, cls=NumpyEncoder))} bytes)")
-
-    if embed:
-        embed_in_html(data)
-
-    print("\nTo view: python -m http.server 8080 -d docs")
-    print("  Then open http://localhost:8080")
+    data = generate(args.solver, range(args.first_seed, args.first_seed + args.runs))
+    with open(args.out, 'w') as f:
+        f.write('window.REPLAY_DATA = ' + json.dumps(data, separators=(',', ':')) + ';\n')
+    runs = [r for t in data['tests'] for r in t['runs']]
+    print(f"\n{sum(r['success'] for r in runs)}/{len(runs)} replays succeeded -> {args.out}")
 
 
 if __name__ == '__main__':
